@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>星座 インタラクティブ 星図</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #0a0a1a; }
+  #canvas { cursor: crosshair; }
+  #tooltip { pointer-events: none; }
+</style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-4">
+<div class="text-center mb-4">
+  <h1 class="text-2xl font-bold text-white">星座 インタラクティブ 星図</h1>
+  <p class="text-gray-400 text-sm">星にマウスを合わせると詳細を表示・星座をクリックで神話を表示</p>
+</div>
+
+<div class="flex gap-4 flex-wrap justify-center">
+  <div class="relative">
+    <canvas id="canvas" width="700" height="500" class="rounded-xl border border-gray-700"></canvas>
+    <div id="tooltip" class="absolute hidden bg-gray-900 bg-opacity-95 text-white text-xs p-2 rounded shadow-lg z-10 min-w-28"></div>
+  </div>
+
+  <div class="bg-gray-900 rounded-xl p-4 text-white w-64">
+    <div class="mb-3">
+      <button id="btnLines" onclick="toggleLines()" class="w-full py-2 bg-blue-700 hover:bg-blue-600 rounded transition text-sm font-medium" aria-label="星座線の表示切替">星座線を表示</button>
+    </div>
+
+    <div class="mb-3">
+      <p class="text-xs text-gray-400 mb-2">星座を選択</p>
+      <select id="constSelect" onchange="selectConst(this.value)" class="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-sm" aria-label="星座を選択">
+        <option value="">-- 選択 --</option>
+      </select>
+    </div>
+
+    <div id="mythCard" class="hidden bg-gray-800 rounded-lg p-3 text-sm">
+      <h3 id="mythTitle" class="font-bold text-yellow-300 mb-1"></h3>
+      <p id="mythText" class="text-gray-300 text-xs leading-relaxed"></p>
+    </div>
+
+    <div class="mt-4">
+      <p class="text-xs text-gray-400 mb-2">等級の目安</p>
+      <div class="space-y-1">
+        <div class="flex items-center gap-2 text-xs">
+          <div class="w-4 h-4 rounded-full bg-white opacity-100"></div><span>1等星</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <div class="w-3 h-3 rounded-full bg-white opacity-80"></div><span>2等星</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <div class="w-2 h-2 rounded-full bg-white opacity-60"></div><span>3等星</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <div class="w-1.5 h-1.5 rounded-full bg-white opacity-40"></div><span>4等星以上</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const W = 700, H = 500;
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const tooltip = document.getElementById('tooltip');
+
+const CONSTELLATIONS = [
+  {
+    id: 'ursa_major', name: 'おおぐま座', nameEn: 'Ursa Major',
+    myth: 'ゼウスに愛されたカリストが嫉妬したヘラによって熊に変えられた。その後ゼウスが彼女を星座にして天に置いたとされる。北斗七星で有名。',
+    stars: [
+      { name: 'ドゥーベ', mag: 2.0, x: 0.15, y: 0.25 },
+      { name: 'メラク', mag: 2.4, x: 0.19, y: 0.32 },
+      { name: 'フェクダ', mag: 2.4, x: 0.26, y: 0.34 },
+      { name: 'メグレズ', mag: 3.3, x: 0.28, y: 0.28 },
+      { name: 'アリオト', mag: 1.8, x: 0.35, y: 0.26 },
+      { name: 'ミザール', mag: 2.3, x: 0.41, y: 0.22 },
+      { name: 'アルカイド', mag: 1.9, x: 0.49, y: 0.18 },
+    ],
+    lines: [[0,1],[1,2],[2,3],[3,0],[3,4],[4,5],[5,6]]
+  },
+  {
+    id: 'orion', name: 'オリオン座', nameEn: 'Orion',
+    myth: 'ポセイドンの息子で偉大な狩人。アルテミスに愛されたが、アポロンの策略でアルテミス自身に殺された。女神は悲しみのあまり彼を星座にした。',
+    stars: [
+      { name: 'ベテルギウス', mag: 0.5, x: 0.30, y: 0.52 },
+      { name: 'リゲル', mag: 0.1, x: 0.36, y: 0.70 },
+      { name: 'ベラトリックス', mag: 1.6, x: 0.24, y: 0.53 },
+      { name: 'アルニタク', mag: 1.7, x: 0.28, y: 0.62 },
+      { name: 'アルニラム', mag: 1.7, x: 0.30, y: 0.63 },
+      { name: 'ミンタカ', mag: 2.2, x: 0.32, y: 0.62 },
+      { name: 'サイフ', mag: 2.1, x: 0.33, y: 0.71 },
+    ],
+    lines: [[0,2],[0,3],[2,3],[3,4],[4,5],[1,6],[5,6]]
+  },
+  {
+    id: 'cassiopeia', name: 'カシオペア座', nameEn: 'Cassiopeia',
+    myth: 'エチオピアの女王カシオペアが自分の美しさを自慢したため、ポセイドンの怒りを買った。天に吊るされてW字型に回り続けるとされる。',
+    stars: [
+      { name: 'シェダル', mag: 2.2, x: 0.62, y: 0.10 },
+      { name: 'カフ', mag: 2.3, x: 0.70, y: 0.08 },
+      { name: 'ガンマ・カシオペア', mag: 2.2, x: 0.77, y: 0.12 },
+      { name: 'ルクバ', mag: 2.7, x: 0.83, y: 0.09 },
+      { name: 'セギン', mag: 3.4, x: 0.90, y: 0.14 },
+    ],
+    lines: [[0,1],[1,2],[2,3],[3,4]]
+  },
+  {
+    id: 'scorpius', name: 'さそり座', nameEn: 'Scorpius',
+    myth: 'ガイアが生み出したサソリが、傲慢な狩人オリオンを刺した。ゼウスが二つを反対側の空に置いたため、オリオンはサソリが昇ると逃げていく。',
+    stars: [
+      { name: 'アンタレス', mag: 0.9, x: 0.65, y: 0.55 },
+      { name: 'グラフィアス', mag: 2.6, x: 0.60, y: 0.50 },
+      { name: 'ジュバ', mag: 2.9, x: 0.62, y: 0.48 },
+      { name: 'ピ・スコルピイ', mag: 2.9, x: 0.66, y: 0.46 },
+      { name: 'シャウラ', mag: 1.6, x: 0.70, y: 0.65 },
+      { name: 'レサス', mag: 3.0, x: 0.72, y: 0.68 },
+    ],
+    lines: [[0,1],[1,2],[2,3],[0,4],[4,5]]
+  },
+  {
+    id: 'gemini', name: 'ふたご座', nameEn: 'Gemini',
+    myth: 'カストルとポルックスの双子兄弟。カストルが死ぬとポルックスは半分の不死を分け与えた。ゼウスは二人を星座にして永遠に共にいられるようにした。',
+    stars: [
+      { name: 'カストル', mag: 1.6, x: 0.52, y: 0.30 },
+      { name: 'ポルックス', mag: 1.2, x: 0.56, y: 0.32 },
+      { name: 'ムサレー', mag: 2.9, x: 0.55, y: 0.38 },
+      { name: 'アルザー', mag: 3.6, x: 0.53, y: 0.44 },
+      { name: 'ジバ', mag: 3.5, x: 0.59, y: 0.38 },
+    ],
+    lines: [[0,2],[2,3],[1,4],[4,2]]
+  },
+  {
+    id: 'taurus', name: 'おうし座', nameEN: 'Taurus',
+    myth: 'ゼウスがフェニキアの王女エウロパを誘拐するために変身した白い牡牛とされる。また、トロイア戦争に関わったプレアデス七姉妹もこの星座に属する。',
+    stars: [
+      { name: 'アルデバラン', mag: 0.9, x: 0.40, y: 0.45 },
+      { name: 'エルナト', mag: 1.7, x: 0.47, y: 0.38 },
+      { name: 'ゼータ・タウリ', mag: 3.0, x: 0.44, y: 0.42 },
+      { name: 'アルシオーネ（プレアデス）', mag: 2.9, x: 0.37, y: 0.40 },
+    ],
+    lines: [[0,1],[0,2],[0,3]]
+  },
+  {
+    id: 'leo', name: 'しし座', nameEn: 'Leo',
+    myth: 'ヘラクレスの12の労働の第一番目となった、ネメアのライオン。皮膚が武器を通さないため、ヘラクレスは素手で絞め殺した。',
+    stars: [
+      { name: 'レグルス', mag: 1.4, x: 0.25, y: 0.58 },
+      { name: 'デネボラ', mag: 2.1, x: 0.40, y: 0.53 },
+      { name: 'アルギエバ', mag: 2.1, x: 0.30, y: 0.52 },
+      { name: 'ゾスマ', mag: 2.6, x: 0.37, y: 0.50 },
+      { name: 'アルナイル', mag: 3.4, x: 0.22, y: 0.54 },
+    ],
+    lines: [[0,2],[2,3],[3,1],[0,4]]
+  },
+  {
+    id: 'virgo', name: 'おとめ座', nameEn: 'Virgo',
+    myth: '豊穣の女神デメテルや正義の女神アストライアと同一視される。娘ペルセポネが冥界に連れ去られた際、デメテルが悲しみで穀物を育てなくなったという神話がある。',
+    stars: [
+      { name: 'スピカ', mag: 1.0, x: 0.50, y: 0.72 },
+      { name: 'ガンマ・ヴィルギニス', mag: 2.7, x: 0.44, y: 0.63 },
+      { name: 'デルタ・ヴィルギニス', mag: 3.4, x: 0.46, y: 0.58 },
+      { name: 'エプシロン・ヴィルギニス', mag: 2.8, x: 0.54, y: 0.58 },
+    ],
+    lines: [[0,1],[1,2],[2,3]]
+  },
+  {
+    id: 'sagittarius', name: 'いて座', nameEn: 'Sagittarius',
+    myth: 'ケンタウロス族の賢者ケイロンとされる説がある。弓を引いたケンタウロスの姿で、天の川の方向を向いている。銀河系の中心方向に位置する。',
+    stars: [
+      { name: 'カウス・アウストラリス', mag: 1.8, x: 0.82, y: 0.80 },
+      { name: 'ヌンキ', mag: 2.0, x: 0.86, y: 0.75 },
+      { name: 'カウス・メディア', mag: 2.7, x: 0.80, y: 0.75 },
+      { name: 'フィ・サジタリ', mag: 3.2, x: 0.77, y: 0.72 },
+      { name: 'タウ・サジタリ', mag: 3.3, x: 0.89, y: 0.70 },
+    ],
+    lines: [[0,2],[2,1],[1,4],[2,3]]
+  },
+  {
+    id: 'capricornus', name: 'やぎ座', nameEn: 'Capricornus',
+    myth: 'パンが怪物テュポンを恐れてヤギに変身しようとしたが、半分だけ変身してヤギと魚の合体した姿になった。ゼウスがその姿を星座にした。',
+    stars: [
+      { name: 'デネブ・アルゲディ', mag: 2.9, x: 0.88, y: 0.58 },
+      { name: 'ダビー', mag: 3.1, x: 0.80, y: 0.55 },
+      { name: 'ナシラ', mag: 3.8, x: 0.84, y: 0.52 },
+    ],
+    lines: [[0,1],[1,2],[2,0]]
+  },
+  {
+    id: 'aquarius', name: 'みずがめ座', nameEn: 'Aquarius',
+    myth: 'ガニュメデスというトロイアの美少年が、鷹に変身したゼウスに連れ去られ、神々の酌人となった。水瓶から水を注ぐ姿で描かれる。',
+    stars: [
+      { name: 'サダルスード', mag: 2.9, x: 0.72, y: 0.50 },
+      { name: 'サダルメリク', mag: 3.0, x: 0.76, y: 0.46 },
+      { name: 'スカット', mag: 3.3, x: 0.80, y: 0.55 },
+      { name: 'アルバリ', mag: 3.9, x: 0.68, y: 0.54 },
+    ],
+    lines: [[0,1],[0,2],[0,3]]
+  },
+  {
+    id: 'pisces', name: 'うお座', nameEn: 'Pisces',
+    myth: 'アフロディテとエロスが怪物テュポンを恐れて魚に変身し、逃げるときに離れないよう紐で繋いだ姿とされる。絆と愛情の象徴。',
+    stars: [
+      { name: 'エタ・ピスキウム', mag: 3.6, x: 0.18, y: 0.45 },
+      { name: 'オメガ・ピスキウム', mag: 4.0, x: 0.14, y: 0.50 },
+      { name: 'アルレシャ', mag: 3.8, x: 0.20, y: 0.55 },
+      { name: 'ガンマ・ピスキウム', mag: 3.7, x: 0.12, y: 0.42 },
+    ],
+    lines: [[0,1],[1,2],[0,3]]
+  }
+];
+
+let showLines = false;
+let selectedConst = null;
+let hoveredStar = null;
+
+// Populate dropdown
+const select = document.getElementById('constSelect');
+CONSTELLATIONS.forEach(c => {
+  const opt = document.createElement('option');
+  opt.value = c.id;
+  opt.textContent = c.name;
+  select.appendChild(opt);
+});
+
+function toggleLines() {
+  showLines = !showLines;
+  document.getElementById('btnLines').textContent = showLines ? '星座線を非表示' : '星座線を表示';
+  render();
+}
+
+function selectConst(id) {
+  selectedConst = CONSTELLATIONS.find(c => c.id === id) || null;
+  if (selectedConst) {
+    document.getElementById('mythCard').classList.remove('hidden');
+    document.getElementById('mythTitle').textContent = selectedConst.name;
+    document.getElementById('mythText').textContent = selectedConst.myth;
+  } else {
+    document.getElementById('mythCard').classList.add('hidden');
+  }
+  render();
+}
+
+function starSize(mag) {
+  return Math.max(1.5, 7 - mag * 1.2);
+}
+
+function starOpacity(mag) {
+  return Math.max(0.3, 1 - mag * 0.12);
+}
+
+function drawBackground() {
+  ctx.fillStyle = '#0a0a1a';
+  ctx.fillRect(0, 0, W, H);
+  // Subtle star background
+  for (let i = 0; i < 200; i++) {
+    const bx = (Math.sin(i * 137.5) * 0.5 + 0.5) * W;
+    const by = (Math.cos(i * 97.3) * 0.5 + 0.5) * H;
+    const r = Math.random() < 0.05 ? 1 : 0.5;
+    ctx.fillStyle = `rgba(255,255,255,${0.1 + Math.random() * 0.2})`;
+    ctx.beginPath();
+    ctx.arc(bx, by, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  drawBackground();
+
+  CONSTELLATIONS.forEach(c => {
+    const isSelected = selectedConst && selectedConst.id === c.id;
+
+    if (showLines) {
+      c.lines.forEach(([a, b]) => {
+        const sa = c.stars[a], sb = c.stars[b];
+        ctx.beginPath();
+        ctx.moveTo(sa.x * W, sa.y * H);
+        ctx.lineTo(sb.x * W, sb.y * H);
+        ctx.strokeStyle = isSelected ? 'rgba(250,200,50,0.7)' : 'rgba(100,150,255,0.3)';
+        ctx.lineWidth = isSelected ? 1.5 : 0.8;
+        ctx.stroke();
+      });
+    }
+
+    c.stars.forEach(s => {
+      const sx = s.x * W, sy = s.y * H;
+      const size = starSize(s.mag);
+      const alpha = starOpacity(s.mag);
+      const isHovered = hoveredStar && hoveredStar.star === s;
+
+      if (isHovered || isSelected) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, size + 4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,220,80,0.2)';
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.arc(sx, sy, size, 0, Math.PI * 2);
+      const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, size);
+      grad.addColorStop(0, `rgba(255,255,255,${alpha})`);
+      grad.addColorStop(1, `rgba(180,210,255,${alpha * 0.3})`);
+      ctx.fillStyle = grad;
+      ctx.fill();
+    });
+  });
+}
+
+canvas.addEventListener('mousemove', function(e) {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (W / rect.width);
+  const my = (e.clientY - rect.top) * (H / rect.height);
+
+  hoveredStar = null;
+  for (const c of CONSTELLATIONS) {
+    for (const s of c.stars) {
+      const dx = s.x * W - mx, dy = s.y * H - my;
+      if (Math.sqrt(dx*dx + dy*dy) < Math.max(8, starSize(s.mag) + 4)) {
+        hoveredStar = { star: s, const: c };
+        break;
+      }
+    }
+    if (hoveredStar) break;
+  }
+
+  if (hoveredStar) {
+    tooltip.innerHTML = `<strong>${hoveredStar.star.name}</strong><br>${hoveredStar.const.name}<br>${hoveredStar.star.mag}等星`;
+    tooltip.style.left = (e.clientX - canvas.getBoundingClientRect().left + 12) + 'px';
+    tooltip.style.top = (e.clientY - canvas.getBoundingClientRect().top - 10) + 'px';
+    tooltip.classList.remove('hidden');
+  } else {
+    tooltip.classList.add('hidden');
+  }
+  render();
+});
+
+canvas.addEventListener('click', function(e) {
+  if (hoveredStar) {
+    selectedConst = hoveredStar.const;
+    document.getElementById('constSelect').value = selectedConst.id;
+    selectConst(selectedConst.id);
+  }
+});
+
+canvas.addEventListener('mouseleave', function() {
+  hoveredStar = null;
+  tooltip.classList.add('hidden');
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
